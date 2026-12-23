@@ -192,8 +192,74 @@ def on_move(event):
         )
         annot.set_visible(True)
         sub1.figure.canvas.draw_idle()
-
 def on_click(event):
+    global state
+
+    if event.button != 1:
+        return
+
+    fig = sub1.figure
+    toolbar = getattr(fig.canvas, "toolbar", None)
+    if toolbar is not None and toolbar.mode != "":
+        return
+
+    if event.inaxes == sub1:
+        channel, annot = 1, annot1
+        bins, freqs, Pxx = bins1, freqs1, Pxx_dB_norm1
+        other_annot = annot2
+    elif sub2 is not None and event.inaxes == sub2:
+        channel, annot = 2, annot2
+        bins, freqs, Pxx = bins2, freqs2, Pxx_dB_norm2
+        other_annot = annot1
+    else:
+        changed = False
+        for annotation in (annot1, annot2):
+            if annotation is not None and annotation.get_visible():
+                annotation.set_visible(False)
+                changed = True
+        state["selected_cell"] = None
+        if changed:
+            fig.canvas.draw_idle()
+        return
+
+    if event.xdata is None or event.ydata is None:
+        return
+    if bins.size == 0 or freqs.size == 0:
+        return
+    if not (bins[0] <= event.xdata <= bins[-1]
+            and freqs[0] <= event.ydata <= freqs[-1]):
+        return
+
+    #ti = int(np.argmin(np.abs(bins - event.xdata)))
+    #fi = int(np.argmin(np.abs(freqs - event.ydata)))
+    ti = round((event.xdata - bins[0]) / (bins[1] - bins[0]))
+    fi = round((event.ydata - freqs[0]) / (freqs[1] - freqs[0]))
+    ti = np.clip(ti, 0, len(bins) - 1)
+    fi = np.clip(fi, 0, len(freqs) - 1)
+    cell = (channel, ti, fi)
+
+    if other_annot is not None and other_annot.get_visible():
+        other_annot.set_visible(False)
+        state["selected_cell"] = None
+
+    if cell == state["selected_cell"] and annot.get_visible():
+        annot.set_visible(False)
+        state["selected_cell"] = None
+    else:
+        state["selected_cell"] = cell
+        nota = freq_to_note(freqs[fi])
+        annot.xy = (bins[ti], freqs[fi])
+        annot.set_text(
+            f"Canale {channel}\n"
+            f"t = {bins[ti]:.3f} s\n"
+            f"f = {freqs[fi]:.1f} Hz ({nota})\n"
+            f"PSD = {Pxx[fi, ti]:.2f} dB"
+        )
+        annot.set_visible(True)
+
+    fig.canvas.draw_idle()
+    
+def on_click0(event):
     global last_cell, annot1, annot2, sub1, sub2, state
     global bins1, freqs1, Pxx_dB_norm1, bins2, freqs2, Pxx_dB_norm2
     global minf1, maxf1, minb1, maxb1, lf1, lb1
@@ -376,7 +442,7 @@ sub1.set_yticklabels(mlab)
 sub1.grid(True, axis='y')
 sub1.set_ylim([25., 8000.])
 #sub1.figure.canvas.mpl_connect("motion_notify_event", on_move)
-sub1.figure.canvas.mpl_connect("button_press_event", on_click)
+#sub1.figure.canvas.mpl_connect("button_press_event", on_click)
 if nch == 2:
     sub2 = plt.subplot(212, sharey=sub1, sharex=sub1)
     annot2 = set_annot(sub2)
@@ -388,7 +454,7 @@ if nch == 2:
     sub2.set_yticklabels(mlab)
     sub2.grid(True, axis='y')
     sub2.set_ylim([25., 8000.])
-    sub2.figure.canvas.mpl_connect("button_press_event", on_click)
+sub1.figure.canvas.mpl_connect("button_press_event", on_click) # canvas e' comune a sub1 e sub2
 plt.subplots_adjust(top=0.95, bottom=0.05, hspace=0.10)	
 plt.show()
 sys.exit(0)
