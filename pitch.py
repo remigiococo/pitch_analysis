@@ -194,11 +194,21 @@ def on_move(event):
         sub1.figure.canvas.draw_idle()
 
 def on_click(event):
-    global last_cell, annot1, annot2, bins, freqs, Pxx, sub1, sub2, state
-
+    global last_cell, annot1, annot2, sub1, sub2, state
+    global bins1, freqs1, Pxx_dB_norm1, bins2, freqs2, Pxx_dB_norm2
+    global minf1, maxf1, minb1, maxb1, lf1, lb1
+    global minf2, maxf2, minb2, maxb2, lf2, lb2
+    
+    canale = 0
+    fig = sub1.figure # default
     if event.inaxes == sub1:
         fig = sub1.figure
         annot = annot1
+        bins = bins1
+        freqs = freqs1
+        Pxx = Pxx_dB_norm1
+        canale = 1
+        minf, maxf, minb, maxb, lf, lb = minf1, maxf1, minb1, maxb1, lf1, lb1
         #print("click sub1") # debug - togliere
         if annot2 != None and annot2.get_visible():
             annot2.set_visible(False)
@@ -207,6 +217,11 @@ def on_click(event):
     elif event.inaxes == sub2:
         fig = sub2.figure
         annot = annot2
+        bins = bins2
+        freqs = freqs2
+        Pxx = Pxx_dB_norm2
+        canale = 2
+        minf, maxf, minb, maxb, lf, lb = minf2, maxf2, minb2, maxb2, lf2, lb2
         #print("click sub2")
         if annot1.get_visible():
             annot1.set_visible(False)
@@ -237,8 +252,10 @@ def on_click(event):
     if not (bins[0] <= event.xdata <= bins[-1] and freqs[0] <= event.ydata <= freqs[-1]):
         return
 
-    ti = int(np.argmin(np.abs(bins - event.xdata)))
-    fi = int(np.argmin(np.abs(freqs - event.ydata)))
+    #ti = int(np.argmin(np.abs(bins - event.xdata)))
+    #fi = int(np.argmin(np.abs(freqs - event.ydata)))
+    ti = int( (event.xdata - minb)*lb/(maxb-minb) )
+    fi = int( (event.ydata - minf)*lf/(maxf-minf) )
     cell = (ti, fi)
 
     # Secondo click sulla stessa cella -> chiudi il tooltip
@@ -253,10 +270,10 @@ def on_click(event):
     annot.xy = (bins[ti], freqs[fi])
     nota = freq_to_note(freqs[fi])
     annot.set_text(
-        f"Canale 1\n"
+        f"Canale {canale}\n"
         f"t = {bins[ti]:.3f} s\n"
         f"f = {freqs[fi]:.1f} Hz ({nota})\n"
-        f"PSD = {val_db:.1f} dB"
+        f"PSD = {val_db:.2f} dB"
     )
     annot.set_visible(True)
     fig.canvas.draw_idle()
@@ -275,6 +292,12 @@ def set_annot(ax):
 
 annot1 = None
 annot2 = None
+bins1 = None
+bins2 = None
+freqs1 = None
+freqs2 = None
+Pxx_dB_norm1 = None
+Pxx_dB_norm2 = None
 last_cell = None
 state = {"selected_cell": None}
 
@@ -342,7 +365,11 @@ annot1 = set_annot(sub1)
 #    
 # spettrogramma	
 #
-Pxx, freqs, bins, im = sub1.specgram(totsignal, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
+Pxx1, freqs1, bins1, im1 = sub1.specgram(totsignal, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
+Pxx_dB_norm1 = 10 * np.log10(Pxx1 / np.max(Pxx1))
+minf1, maxf1, minb1, maxb1, lf1, lb1 = min(freqs1), max(freqs1), min(bins1), max(bins1), len(freqs1), len(bins1)
+#print(bins1) # debug - togliere !!!
+#print(freqs1)
 sub1.set_yscale('symlog')
 sub1.set_yticks(mfrq)
 sub1.set_yticklabels(mlab)
@@ -353,7 +380,9 @@ sub1.figure.canvas.mpl_connect("button_press_event", on_click)
 if nch == 2:
     sub2 = plt.subplot(212, sharey=sub1, sharex=sub1)
     annot2 = set_annot(sub2)
-    sub2.specgram(totsignal2, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
+    Pxx2, freqs2, bins2, im2 = sub2.specgram(totsignal2, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
+    Pxx_dB_norm2 = 10 * np.log10(Pxx2 / np.max(Pxx2))
+    minf2, maxf2, minb2, maxb2, lf2, lb2 = min(freqs2), max(freqs2), min(bins2), max(bins2), len(freqs2), len(bins2)
     sub2.set_yscale('symlog')
     sub2.set_yticks(mfrq)
     sub2.set_yticklabels(mlab)
