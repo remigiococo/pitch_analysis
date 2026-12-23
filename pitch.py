@@ -1,4 +1,4 @@
-
+from tkinter import filedialog as tkFileDialog
 from numpy.fft import rfft
 from numpy import argmax, mean, diff, log
 #from matplotlib.mlab import find
@@ -10,6 +10,7 @@ import struct
 import numpy as np
 import matplotlib.pyplot as plt
 import copy
+import math
 #try:
 #    import soundfile as sf
 #except ImportError:
@@ -135,8 +136,152 @@ def music_frequencies():
 		n += 1
 		lab.append( l[i%12] + str(int(n/12)) )
 	return t, lab
-	
-filename = sys.argv[1]
+
+def freq_to_note(
+    freq_hz: float,
+    a4_hz: float = 440.0,
+    use_flats: bool = False,
+    include_cents: bool = False,
+) -> str:
+    """Ritorna la nota musicale più vicina a una frequenza in Hz."""
+    if freq_hz <= 0 or not math.isfinite(freq_hz):
+        raise ValueError("La frequenza deve essere un numero finito maggiore di 0.")
+
+    note_names = (
+        ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+        if use_flats
+        else ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+    )
+
+    # Numero MIDI continuo rispetto ad A4 (MIDI 69)
+    midi_float = 69.0 + 12.0 * math.log2(freq_hz / a4_hz)
+    midi_nearest = int(round(midi_float))
+
+    note_name = note_names[midi_nearest % 12]
+    octave = (midi_nearest // 12) - 1
+    label = f"{note_name}{octave}"
+
+    if include_cents:
+        cents = (midi_float - midi_nearest) * 100.0
+        label += f" ({cents:+.1f}c)"
+
+    return label
+
+# DA RIFARE PER 2 CANALI !!!    
+def on_move(event):
+    global last_cell, annot, bins, freqs, sub1
+    if event.inaxes != sub1 or event.xdata is None or event.ydata is None:
+        if annot.get_visible():
+            annot.set_visible(False)
+            last_cell = None
+            sub1.figure.canvas.draw_idle()
+        return
+
+    # Cella più vicina in tempo (bins) e frequenza (freqs)
+    ti = int(np.argmin(np.abs(bins - event.xdata)))
+    fi = int(np.argmin(np.abs(freqs - event.ydata)))
+
+    if (ti, fi) != last_cell:
+        last_cell = (ti, fi)
+        val_db = Pxx[fi, ti]
+        annot.xy = (bins[ti], freqs[fi])
+        annot.set_text(
+            f"t = {bins[ti]:.3f} s\n"
+            f"f = {freqs[fi]:.1f} Hz\n"
+            f"PSD = {val_db:.1f} dB"
+        )
+        annot.set_visible(True)
+        sub1.figure.canvas.draw_idle()
+
+def on_click(event):
+    global last_cell, annot1, annot2, bins, freqs, Pxx, sub1, sub2, state
+
+    if event.inaxes == sub1:
+        fig = sub1.figure
+        annot = annot1
+        #print("click sub1") # debug - togliere
+        if annot2 != None and annot2.get_visible():
+            annot2.set_visible(False)
+            state["selected_cell"] = None
+            sub2.figure.canvas.draw_idle()
+    elif event.inaxes == sub2:
+        fig = sub2.figure
+        annot = annot2
+        #print("click sub2")
+        if annot1.get_visible():
+            annot1.set_visible(False)
+            state["selected_cell"] = None
+            sub1.figure.canvas.draw_idle()
+    
+    # Ignora click fuori dal subplot, fuori dall'area dati o con strumenti di zoom/pan attivi
+    toolbar = getattr(fig.canvas, "toolbar", None)
+    if toolbar is not None and toolbar.mode != "":
+        #print("exit - toolbar") # debug - togliere
+        return
+
+    if (event.inaxes != sub1 and event.inaxes != sub2) or event.xdata is None or event.ydata is None:
+        if annot1.get_visible():
+            annot1.set_visible(False)
+            state["selected_cell"] = None
+            sub1.figure.canvas.draw_idle()
+        if annot2 != None and annot2.get_visible():
+            annot2.set_visible(False)
+            state["selected_cell"] = None
+            sub2.figure.canvas.draw_idle()
+        return
+        
+    # Solo tasto sinistro (opzionale: rimuovi il controllo se vuoi anche il destro)
+    if event.button != 1:
+        return
+
+    if not (bins[0] <= event.xdata <= bins[-1] and freqs[0] <= event.ydata <= freqs[-1]):
+        return
+
+    ti = int(np.argmin(np.abs(bins - event.xdata)))
+    fi = int(np.argmin(np.abs(freqs - event.ydata)))
+    cell = (ti, fi)
+
+    # Secondo click sulla stessa cella -> chiudi il tooltip
+    if cell == state["selected_cell"] and annot.get_visible():
+        annot.set_visible(False)
+        state["selected_cell"] = None
+        fig.canvas.draw_idle()
+        return
+
+    state["selected_cell"] = cell
+    val_db = Pxx[fi, ti]
+    annot.xy = (bins[ti], freqs[fi])
+    nota = freq_to_note(freqs[fi])
+    annot.set_text(
+        f"Canale 1\n"
+        f"t = {bins[ti]:.3f} s\n"
+        f"f = {freqs[fi]:.1f} Hz ({nota})\n"
+        f"PSD = {val_db:.1f} dB"
+    )
+    annot.set_visible(True)
+    fig.canvas.draw_idle()
+    
+def set_annot(ax):
+    annot = ax.annotate(
+        "",
+        xy=(0, 0),
+        xytext=(14, 14),
+        textcoords="offset points",
+        bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="gray", alpha=0.95),
+        arrowprops=dict(arrowstyle="->", lw=0.8),
+    )
+    annot.set_visible(False)
+    return annot
+
+annot1 = None
+annot2 = None
+last_cell = None
+state = {"selected_cell": None}
+
+if len(sys.argv) > 1:	
+	filename = sys.argv[1]
+else:
+	filename = tkFileDialog.askopenfilename(filetypes=(('wav files','*.wav'),('All files','*.*')))
 
 print('Reading file "%s"\n' % filename)
 f = wave.open(filename,'r')
@@ -192,21 +337,29 @@ ovlp=winsize-128
 if nch == 2:
 	sub1 = plt.subplot(211)
 else:
-	sub1 = plt.subplot()	
-sub1.specgram(totsignal, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
+	sub1 = plt.subplot()
+annot1 = set_annot(sub1)    
+#    
+# spettrogramma	
+#
+Pxx, freqs, bins, im = sub1.specgram(totsignal, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
 sub1.set_yscale('symlog')
 sub1.set_yticks(mfrq)
 sub1.set_yticklabels(mlab)
 sub1.grid(True, axis='y')
 sub1.set_ylim([25., 8000.])
+#sub1.figure.canvas.mpl_connect("motion_notify_event", on_move)
+sub1.figure.canvas.mpl_connect("button_press_event", on_click)
 if nch == 2:
-	sub2 = plt.subplot(212, sharey=sub1, sharex=sub1)
-	sub2.specgram(totsignal2, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
-	sub2.set_yscale('symlog')
-	sub2.set_yticks(mfrq)
-	sub2.set_yticklabels(mlab)
-	sub2.grid(True, axis='y')
-	sub2.set_ylim([25., 8000.])
+    sub2 = plt.subplot(212, sharey=sub1, sharex=sub1)
+    annot2 = set_annot(sub2)
+    sub2.specgram(totsignal2, NFFT=winsize, noverlap=ovlp, Fs=fs, scale='dB', mode='psd', cmap=mycm)
+    sub2.set_yscale('symlog')
+    sub2.set_yticks(mfrq)
+    sub2.set_yticklabels(mlab)
+    sub2.grid(True, axis='y')
+    sub2.set_ylim([25., 8000.])
+    sub2.figure.canvas.mpl_connect("button_press_event", on_click)
 plt.subplots_adjust(top=0.95, bottom=0.05, hspace=0.10)	
 plt.show()
 sys.exit(0)
